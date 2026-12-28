@@ -15,8 +15,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
@@ -24,11 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.clof22.mixer.Meters
 import com.clof22.mixer.audio.NativeDsp
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.pow
-import kotlin.math.sin
-import kotlin.math.sqrt
 
 /*
  * All animations read their State inside the draw phase only, so a new frame redraws
@@ -46,88 +40,8 @@ fun rememberTime(): State<Float> = produceState(0f) {
 }
 
 private const val BANDS = 16
-private const val TAU = (2 * PI).toFloat()
 
 private fun spectrumLevel(meters: Meters, i: Int) = levelFraction(meters.values[5 + i] * 2f)
-
-/** Points spread evenly over a unit sphere (Fibonacci lattice). */
-private fun spherePoints(count: Int): List<FloatArray> = List(count) { i ->
-    val y = 1 - 2 * (i + 0.5f) / count
-    val r = sqrt(1 - y * y)
-    val a = i * 2.39996f
-    floatArrayOf(r * cos(a), y, r * sin(a))
-}
-
-/** Rotating dotted globe that pulses with the music, wrapped in a circular spectrum. */
-@Composable
-fun Globe(skin: Skin, time: State<Float>, meters: State<Meters>, live: Boolean, modifier: Modifier = Modifier) {
-    val points = remember { spherePoints(420) }
-    Canvas(modifier.fillMaxWidth().height(280.dp).semantics { contentDescription = "Animated audio visualizer" }) {
-        val t = time.value
-        val m = meters.value
-        val energy = levelFraction((m.values[2] + m.values[3]) / 2)
-        val radius = size.minDimension * 0.27f * (1 + 0.08f * energy)
-        val c = center
-
-        drawCircle(
-            Brush.radialGradient(
-                listOf(skin.violet.copy(alpha = 0.25f + 0.4f * energy), Color.Transparent),
-                center = c, radius = radius * 1.8f,
-            ),
-            radius * 1.8f, c,
-        )
-
-        // Globe: rotate around the vertical axis, fade the far side.
-        val spin = t * 0.45f
-        for (p in points) {
-            val x = p[0] * cos(spin) + p[2] * sin(spin)
-            val z = -p[0] * sin(spin) + p[2] * cos(spin)
-            val depth = (z + 1) / 2
-            drawCircle(
-                lerp(skin.violet, skin.cyan, depth).copy(alpha = 0.2f + 0.8f * depth),
-                (0.8f + 1.4f * depth).dp.toPx(), c + Offset(x * radius, p[1] * radius),
-            )
-        }
-        drawCircle(skin.cyan.copy(alpha = 0.6f), radius * 1.03f, c, style = Stroke(1.dp.toPx()))
-
-        // Circular spectrum, mirrored left/right.
-        val inner = radius * 1.18f
-        val reach = size.minDimension * 0.5f - inner
-        for (i in 0 until BANDS * 2) {
-            val band = if (i < BANDS) i else BANDS * 2 - 1 - i
-            val idle = if (live) 0.04f else 0.08f + 0.07f * sin(t * 2.2f + i * 0.5f)
-            val level = maxOf(spectrumLevel(m, band), idle)
-            val a = (i + 0.5f) / (BANDS * 2) * TAU + PI.toFloat() / 2
-            val dir = Offset(cos(a), sin(a))
-            drawLine(
-                lerp(skin.cyan, skin.pink, band / (BANDS - 1f)),
-                c + dir * inner, c + dir * (inner + reach * level), 4.dp.toPx(), StrokeCap.Round,
-            )
-        }
-
-        orbit(c, radius * 1.6f, radius * 0.45f, t * 0.9f, skin.cyan)
-        orbit(c, radius * 1.45f, radius * 0.75f, -t * 0.6f + 2f, skin.pink)
-
-        // Expanding "stage" rings under the globe.
-        for (k in 0..2) {
-            val phase = (t * 0.35f + k / 3f) % 1f
-            val w = radius * (1.2f + 2.2f * phase)
-            drawOval(
-                skin.cyan.copy(alpha = 0.5f * (1 - phase)),
-                Offset(c.x - w / 2, c.y + radius * 1.02f - w * 0.09f), Size(w, w * 0.18f),
-                style = Stroke(1.5.dp.toPx()),
-            )
-        }
-    }
-}
-
-private fun DrawScope.orbit(c: Offset, rx: Float, ry: Float, angle: Float, color: Color) {
-    drawOval(color.copy(alpha = 0.18f), Offset(c.x - rx, c.y - ry), Size(rx * 2, ry * 2), style = Stroke(1.dp.toPx()))
-    for (k in 0..5) { // satellite with a short tail
-        val a = angle - k * 0.08f
-        drawCircle(color.copy(alpha = 1f - k * 0.16f), (4 - k * 0.5f).dp.toPx(), c + Offset(cos(a) * rx, sin(a) * ry))
-    }
-}
 
 private val FREQS = FloatArray(96) { 20f * 1000f.pow(it / 95f) }
 

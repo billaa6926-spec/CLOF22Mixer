@@ -75,7 +75,7 @@ fun MixerScreen(
     onImport: () -> Unit, onNotificationAccess: () -> Unit,
 ) {
     val chosen by viewModel.skin.collectAsStateWithLifecycle()
-    val skin = chosen ?: Skin.NEON
+    val skin = chosen ?: Skin.MOON
     val view = LocalView.current
     SideEffect {
         (view.context as? android.app.Activity)?.window?.let {
@@ -93,6 +93,8 @@ fun MixerScreen(
         val time = rememberTime()
         Box(
             Modifier.fillMaxSize().background(skin.background).drawBehind {
+                val moon = Offset(size.width * 0.85f, size.height * 0.06f)
+                drawCircle(Brush.radialGradient(listOf(skin.violet.copy(alpha = 0.45f), Color.Transparent), moon, size.width * 0.9f), size.width * 0.9f, moon)
                 // Slowly scrolling HUD grid.
                 val step = 36.dp.toPx()
                 val shift = (time.value * 12f) % step
@@ -108,12 +110,10 @@ fun MixerScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Header(viewModel, skin, time, onConnect, onExport, onImport)
-                StatusTiles(viewModel, skin, time, meters, state)
-                CommandCenter(viewModel, skin, time, meters, onNotificationAccess)
-                NeonPanel(skin, time, title = "SPECTRUM ANALYZER") { Spectrum(skin, meters, state.eqL, state.eqR) }
-                OutputPanel(viewModel, state, skin, time, meters)
+                ScreenPanel(viewModel, state, skin, time, meters, onNotificationAccess)
+                NeonPanel(skin, time, title = "MIXER CONSOLE", accent = skin.violet) { ChannelStrips(viewModel, state, skin, meters) }
+                MasterPanel(viewModel, state, skin, time, meters)
                 EqPanel(viewModel, state, skin, time)
-                FxPanels(viewModel, state, skin, time)
                 SystemPanel(viewModel, skin, time)
             }
         }
@@ -139,7 +139,7 @@ private fun Header(
             ),
         )
         Text(
-            "AUDIO MIXER SYSTEM 2.0", Modifier.fillMaxWidth(), color = skin.cyan, fontSize = 11.sp,
+            "MOONLIGHT MIXER CONSOLE", Modifier.fillMaxWidth(), color = skin.cyan, fontSize = 11.sp,
             letterSpacing = 4.sp, textAlign = TextAlign.Center,
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -195,76 +195,59 @@ private fun Header(
 }
 
 @Composable
-private fun StatusTiles(vm: MixerViewModel, skin: Skin, time: State<Float>, meters: State<Meters>, s: MixerState) {
-    val clock by produceState("--:--:--") {
-        val format = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-        while (true) { value = format.format(Date()); delay(500) }
-    }
-    val peak = maxOf(meters.value.values[0], meters.value.values[1])
-    val peakText = if (peak < 1e-4f) "-∞ dB" else "%.0f dB".format(20 * log10(peak))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        @Composable
-        fun tile(label: String, value: String, color: Color) {
-            NeonPanel(skin, time, Modifier.weight(1f), accent = color) {
-                Text(label, color = skin.text.copy(alpha = 0.6f), fontSize = 9.sp, maxLines = 1)
-                Text(value, color = color, fontSize = 12.sp, fontWeight = FontWeight.Black, maxLines = 1)
-            }
-        }
-        tile("TIME", clock, skin.cyan)
-        tile("PEAK", peakText, skin.pink)
-        tile("OUTPUT", if (s.mono) "MONO" else "STEREO", skin.violet)
-    }
-}
-
-@Composable
-private fun CommandCenter(
-    vm: MixerViewModel, skin: Skin, time: State<Float>, meters: State<Meters>, onNotificationAccess: () -> Unit,
+private fun ScreenPanel(
+    vm: MixerViewModel, s: MixerState, skin: Skin, time: State<Float>, meters: State<Meters>,
+    onNotificationAccess: () -> Unit,
 ) {
     val context = LocalContext.current
     val status by vm.status.collectAsStateWithLifecycle()
     val app by vm.playingApp.collectAsStateWithLifecycle()
-    NeonPanel(skin, time, title = "COMMAND CENTER") {
+    NeonPanel(skin, time) {
         Text(
-            app ?: "Tap to show the app name", color = skin.text, fontSize = 13.sp, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            app ?: "Tap to show the app name", color = skin.text, fontSize = 12.sp, maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth().clickable(enabled = app == null, onClick = onNotificationAccess),
         )
-        Globe(skin, time, meters, status.link == Link.LIVE)
         val text = when {
             status.silent -> "NO SIGNAL: this app may block capture"
-            status.link == Link.LIVE -> "LIVE · 48 kHz"
+            status.link == Link.LIVE -> "LIVE · 48 kHz · ${if (s.mono) "MONO" else "STEREO"} · ${s.preset}"
             status.link == Link.CONNECTING -> "CONNECTING…"
             else -> status.message.ifEmpty { "DISCONNECTED" }
         }
-        Text(text, Modifier.fillMaxWidth(), color = skin.cyan, fontSize = 11.sp, textAlign = TextAlign.Center)
+        Text(text, color = skin.cyan, fontSize = 11.sp, maxLines = 2)
+        Spectrum(skin, meters, s.eqL, s.eqR)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(
-                "▶  PLAY" to KeyEvent.KEYCODE_MEDIA_PLAY,
-                "❚❚  PAUSE" to KeyEvent.KEYCODE_MEDIA_PAUSE,
-                "■  STOP" to KeyEvent.KEYCODE_MEDIA_STOP,
+                "PLAY" to KeyEvent.KEYCODE_MEDIA_PLAY,
+                "PAUSE" to KeyEvent.KEYCODE_MEDIA_PAUSE,
+                "STOP" to KeyEvent.KEYCODE_MEDIA_STOP,
             ).forEach { (label, key) ->
-                Pill(skin, label, true, modifier = Modifier.weight(1f)) { NowPlaying.sendKey(context, key) }
+                LitButton(skin, label, false, Modifier.weight(1f)) { NowPlaying.sendKey(context, key) }
             }
         }
     }
 }
 
 @Composable
-private fun OutputPanel(vm: MixerViewModel, s: MixerState, skin: Skin, time: State<Float>, meters: State<Meters>) {
-    NeonPanel(skin, time, title = "MASTER OUTPUT", accent = skin.pink) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill(skin, "STEREO", !s.mono, modifier = Modifier.weight(1f)) { vm.update { it.copy(mono = false) } }
-            Pill(skin, "MONO", s.mono, skin.pink, Modifier.weight(1f)) { vm.update { it.copy(mono = true) } }
-        }
+private fun MasterPanel(vm: MixerViewModel, s: MixerState, skin: Skin, time: State<Float>, meters: State<Meters>) {
+    NeonPanel(skin, time, title = "MASTER", accent = skin.pink) {
         VuBar(meters, right = false)
         VuBar(meters, right = true)
-        NeonSlider(skin, "MASTER", s.master, -12f..12f, { v -> vm.update { it.copy(master = v) } }, color = skin.pink)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Knob(skin, "WIDTH", s.width, 0f..2f, { v -> vm.update { it.copy(width = v) } }, 1f, skin.violet, formatPercent(s.width))
+            Knob(skin, "BASS", s.bass, 0f..12f, { v -> vm.update { it.copy(bass = v) } }, color = skin.cyan, readout = "%.1f".format(s.bass))
+            Knob(skin, "COMP", s.compThreshold, -36f..0f, { v -> vm.update { it.copy(compThreshold = v) } }, -12f, skin.pink, "${s.compThreshold.toInt()} dB")
+            Knob(skin, "RATIO", s.compRatio, 1f..10f, { v -> vm.update { it.copy(compRatio = v) } }, 2f, skin.pink, "%.1f:1".format(s.compRatio))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LitButton(skin, "STEREO", !s.mono, Modifier.weight(1f)) { vm.update { it.copy(mono = false) } }
+            LitButton(skin, "MONO", s.mono, Modifier.weight(1f), skin.pink) { vm.update { it.copy(mono = true) } }
+            LitButton(skin, "LIMIT", s.limiter, Modifier.weight(1f)) { vm.update { it.copy(limiter = !it.limiter) } }
+            LitButton(skin, "BYPASS", s.bypass, Modifier.weight(1f), skin.pink) { vm.update { it.copy(bypass = !it.bypass) } }
+        }
+        NeonSlider(skin, "MASTER VOLUME", s.master, -12f..12f, { v -> vm.update { it.copy(master = v) } }, color = skin.pink)
         NeonSlider(skin, "BALANCE", s.balance, -1f..1f, { v -> vm.update { it.copy(balance = v) } },
             format = { if (it < -0.02f) "L ${formatPercent(-it)}" else if (it > 0.02f) "R ${formatPercent(it)}" else "CENTER" })
-        NeonSlider(skin, "STEREO WIDTH", s.width, 0f..2f, { v -> vm.update { it.copy(width = v) } },
-            default = 1f, color = skin.violet, format = { if (s.mono) "OFF (MONO)" else formatPercent(it) })
-        NeonSlider(skin, "TRIM L", s.trimL, -12f..12f, { v -> vm.update { it.copy(trimL = v) } })
-        NeonSlider(skin, "TRIM R", s.trimR, -12f..12f, { v -> vm.update { it.copy(trimR = v) } })
     }
 }
 
@@ -274,15 +257,10 @@ private fun EqPanel(vm: MixerViewModel, s: MixerState, skin: Skin, time: State<F
     val showRight = right && !s.linked
     NeonPanel(skin, time, title = "10-BAND EQUALIZER") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill(skin, "LINK L+R", s.linked) {
-                vm.update { if (it.linked) it.copy(linked = false) else it.copy(linked = true, eqR = it.eqL) }
-            }
             if (!s.linked) {
                 Pill(skin, "LEFT", !right) { right = false }
                 Pill(skin, "RIGHT", right, skin.pink) { right = true }
             }
-            Spacer(Modifier.weight(1f))
-            Pill(skin, "BYPASS", s.bypass, skin.pink) { vm.update { it.copy(bypass = !it.bypass) } }
         }
         Row(Modifier.fillMaxWidth()) {
             BAND_NAMES.forEachIndexed { band, label ->
@@ -296,31 +274,6 @@ private fun EqPanel(vm: MixerViewModel, s: MixerState, skin: Skin, time: State<F
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FACTORY_PRESETS.keys.forEach { name -> Pill(skin, name, s.preset == name) { vm.applyFactory(name) } }
         }
-        NeonSlider(skin, "BASS BOOST", s.bass, 0f..12f, { v -> vm.update { it.copy(bass = v) } }, color = skin.pink)
-    }
-}
-
-@Composable
-private fun FxPanels(vm: MixerViewModel, s: MixerState, skin: Skin, time: State<Float>) {
-    NeonPanel(skin, time, title = "REVERB", accent = skin.violet) {
-        NeonSlider(skin, "WET / DRY", s.reverbMix, 0f..1f, { v -> vm.update { it.copy(reverbMix = v) } }, color = skin.pink, format = ::formatPercent)
-        NeonSlider(skin, "ROOM SIZE", s.room, 0f..1f, { v -> vm.update { it.copy(room = v) } }, default = 0.5f, format = ::formatPercent)
-        NeonSlider(skin, "DAMPING", s.damping, 0f..1f, { v -> vm.update { it.copy(damping = v) } }, default = 0.5f, format = ::formatPercent)
-        NeonSlider(skin, "SEND", s.reverbSend, 0f..1f, { v -> vm.update { it.copy(reverbSend = v) } }, default = 1f, format = ::formatPercent)
-    }
-    NeonPanel(skin, time, title = "ECHO / DELAY", accent = skin.violet) {
-        NeonSlider(skin, "WET / DRY", s.echoMix, 0f..1f, { v -> vm.update { it.copy(echoMix = v) } }, color = skin.pink, format = ::formatPercent)
-        NeonSlider(skin, "TIME", s.echoMs, 20f..1500f, { v -> vm.update { it.copy(echoMs = v) } }, default = 300f, format = { "${it.toInt()} ms" })
-        NeonSlider(skin, "FEEDBACK", s.feedback, 0f..0.9f, { v -> vm.update { it.copy(feedback = v) } }, default = 0.35f, format = ::formatPercent)
-        NeonSlider(skin, "SEND", s.echoSend, 0f..1f, { v -> vm.update { it.copy(echoSend = v) } }, default = 1f, format = ::formatPercent)
-    }
-    NeonPanel(skin, time, title = "COMPRESSOR / LIMITER") {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Protection against clipping", Modifier.weight(1f), color = skin.text, fontSize = 12.sp)
-            Switch(s.limiter, { on -> vm.update { it.copy(limiter = on) } })
-        }
-        NeonSlider(skin, "THRESHOLD", s.compThreshold, -36f..0f, { v -> vm.update { it.copy(compThreshold = v) } }, default = -12f)
-        NeonSlider(skin, "RATIO", s.compRatio, 1f..10f, { v -> vm.update { it.copy(compRatio = v) } }, default = 2f, format = { "%.1f:1".format(it) })
     }
 }
 
@@ -353,7 +306,7 @@ private fun SystemPanel(vm: MixerViewModel, skin: Skin, time: State<Float>) {
             Switch(isolate, vm::setIsolate)
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Skin.entries.forEach { item -> Pill(skin, item.title, (chosen ?: Skin.NEON) == item) { vm.setSkin(item) } }
+            Skin.entries.forEach { item -> Pill(skin, item.title, (chosen ?: Skin.MOON) == item) { vm.setSkin(item) } }
         }
     }
 }

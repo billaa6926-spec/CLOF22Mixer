@@ -56,7 +56,7 @@ class MixerViewModel(app: Application) : AndroidViewModel(app) {
         PresetStore.prefs(context).getString("skin", null)
             ?.let { name -> Skin.entries.firstOrNull { it.name == name } }
     )
-    /** null = default (Neon). */
+    /** null = default (Blue Moonlight). */
     val skin = _skin.asStateFlow()
 
     fun setSkin(skin: Skin?) {

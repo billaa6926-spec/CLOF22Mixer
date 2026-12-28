@@ -1,0 +1,1 @@
+-keep class com.clof22.mixer.audio.NativeDsp { native <methods>; }

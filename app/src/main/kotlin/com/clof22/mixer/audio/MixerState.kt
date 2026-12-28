@@ -3,11 +3,11 @@ package com.clof22.mixer.audio
 import org.json.JSONArray
 import org.json.JSONObject
 
-val BAND_NAMES = listOf("SUB", "LOW", "MID-LOW", "MID-HIGH", "HIGH")
+val BAND_NAMES = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
 
 data class MixerState(
-    val eqL: List<Float> = List(5) { 0f },
-    val eqR: List<Float> = List(5) { 0f },
+    val eqL: List<Float> = List(10) { 0f },
+    val eqR: List<Float> = List(10) { 0f },
     val linked: Boolean = true,
     val trimL: Float = 0f,
     val trimR: Float = 0f,
@@ -24,15 +24,23 @@ data class MixerState(
     val compThreshold: Float = -12f,
     val compRatio: Float = 2f,
     val preset: String = "Flat",
+    val mono: Boolean = false,
+    val balance: Float = 0f,
+    val width: Float = 1f,
+    val bass: Float = 0f,
+    val bypass: Boolean = false,
 ) {
     /** Order must match enum Param in dsp.h. */
     fun toParams(): FloatArray = (eqL + eqR + listOf(
         trimL, trimR, master, reverbSend, room, damping, reverbMix,
         echoSend, echoMs, feedback, echoMix, if (limiter) 1f else 0f, compThreshold, compRatio,
+        if (mono) 1f else 0f, balance, width, bass, if (bypass) 1f else 0f,
     )).toFloatArray()
 
     fun toJson(): JSONObject = JSONObject()
         .put("eqL", JSONArray(eqL.map { it.toDouble() })).put("eqR", JSONArray(eqR.map { it.toDouble() }))
+        .put("mono", mono).put("balance", balance.toDouble())
+        .put("width", width.toDouble()).put("bass", bass.toDouble())
         .put("linked", linked).put("limiter", limiter).put("preset", preset)
         .put("trimL", trimL.toDouble()).put("trimR", trimR.toDouble()).put("master", master.toDouble())
         .put("reverbSend", reverbSend.toDouble()).put("room", room.toDouble())
@@ -51,7 +59,7 @@ data class MixerState(
             }
             fun bands(k: String): List<Float> {
                 val a = o.optJSONArray(k)
-                return List(5) { i ->
+                return List(10) { i ->
                     val v = a?.optDouble(i, 0.0)?.toFloat() ?: 0f
                     if (v.isFinite()) v.coerceIn(-12f, 12f) else 0f
                 }
@@ -69,6 +77,8 @@ data class MixerState(
                 compThreshold = num("compThreshold", d.compThreshold, -36f, 0f),
                 compRatio = num("compRatio", d.compRatio, 1f, 10f),
                 preset = o.optString("preset", "Custom").take(30),
+                mono = o.optBoolean("mono", false), balance = num("balance", 0f, -1f, 1f),
+                width = num("width", 1f, 0f, 2f), bass = num("bass", 0f, 0f, 12f),
             )
         }
     }
@@ -76,9 +86,13 @@ data class MixerState(
 
 /** Built-in presets change only the EQ; trims, FX and master stay as set. */
 val FACTORY_PRESETS: Map<String, List<Float>> = linkedMapOf(
-    "Flat" to listOf(0f, 0f, 0f, 0f, 0f),
-    "Bass Boost" to listOf(7f, 5f, 1f, 0f, 0f),
-    "Vocal" to listOf(-3f, -2f, 1f, 4f, 2f),
-    "Rock" to listOf(4f, 2f, -2f, 1f, 4f),
-    "Electronic" to listOf(6f, 3f, -2f, 0f, 4f),
+    "Flat" to listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+    "Bass Boost" to listOf(7f, 6f, 5f, 2f, 0f, 0f, 0f, 0f, 0f, 0f),
+    "Vocal" to listOf(-3f, -3f, -2f, 0f, 2f, 4f, 4f, 3f, 1f, 0f),
+    "Rock" to listOf(5f, 4f, 2f, -1f, -2f, 0f, 2f, 3f, 4f, 4f),
+    "Electronic" to listOf(6f, 5f, 2f, 0f, -2f, 0f, 1f, 2f, 4f, 5f),
+    "Pop" to listOf(-1f, 0f, 2f, 3f, 3f, 1f, 0f, 0f, 1f, 2f),
+    "Jazz" to listOf(3f, 2f, 1f, 2f, -1f, -1f, 0f, 1f, 2f, 3f),
+    "Dangdut" to listOf(6f, 6f, 4f, 0f, -1f, 1f, 3f, 3f, 3f, 2f),
+    "Podcast" to listOf(-6f, -4f, -1f, 0f, 2f, 3f, 4f, 2f, 0f, -2f),
 )

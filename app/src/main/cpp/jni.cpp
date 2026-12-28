@@ -34,7 +34,7 @@ JNIEXPORT void JNICALL FN(getMeters)(JNIEnv* env, jobject, jfloatArray out) {
 
 JNIEXPORT void JNICALL FN(response)(JNIEnv* env, jobject, jfloatArray gains, jfloatArray freqs, jfloatArray out) {
     float g[clof::kBands];
-    env->GetFloatArrayRegion(gains, 0, clof::kBands, g);
+    env->GetFloatArrayRegion(gains, 0, clof::kBands, g);  // 10 values
     const jsize n = std::min(env->GetArrayLength(freqs), env->GetArrayLength(out));
     for (jsize i = 0; i < n; ++i) {
         float f;

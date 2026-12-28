@@ -38,11 +38,12 @@ Local players and your own files are the most reliable sources. Test each stream
     .../audio/CaptureService.kt       Foreground service
     .../audio/AudioPipeline.kt        AudioRecord -> DSP -> AudioTrack
     .../audio/MixerState.kt           Parameters and factory presets
-    .../ui/                           Compose console, knobs, fader, VU meters, themes
+    .../ui/                           Neon console, sliders, animated visuals, themes
 
 ## Controls
-Drag knobs and fader up/down; double-tap resets. ARQUIVO saves, loads, imports and exports presets.
-Play/Pause/Stop send media keys to the active player.
+Drag sliders to change; double-tap resets. 10-band EQ with presets and A/B bypass, bass boost,
+mono/stereo, balance, stereo width, reverb, echo, compressor/limiter, spectrum analyzer and sleep timer.
+ARQUIVO saves, loads, imports and exports presets. Play/Pause/Stop send media keys to the player.
 
 ## Before publishing
 Google Play requires a declaration for the mediaProjection foreground service type and a privacy

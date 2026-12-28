@@ -32,10 +32,10 @@ int main() {
       float p = run(e, 1000, 0.25f); check(std::fabs(p - 0.25f) < 0.003f, "flat chain is transparent", p); }
     { Engine e; e.setParam(LIMITER_ON, 0); e.setParam(MASTER, 6);
       float p = run(e, 1000, 0.25f); check(std::fabs(p - 0.499f) < 0.006f, "+6 dB master doubles level", p); }
-    { Engine e; e.setParam(LIMITER_ON, 0); e.setParam(EQ_L + 3, 12); e.setParam(EQ_R + 3, 12);
-      float p = run(e, 1000, 0.1f); check(std::fabs(20 * std::log10(p / 0.1f) - 12) < 0.3f, "MID-HIGH +12 dB at 1 kHz (dB)", 20 * std::log10(p / 0.1f)); }
+    { Engine e; e.setParam(LIMITER_ON, 0); e.setParam(EQ_L + 5, 12); e.setParam(EQ_R + 5, 12);
+      float p = run(e, 1000, 0.1f); check(std::fabs(20 * std::log10(p / 0.1f) - 12) < 0.3f, "1 kHz band +12 dB at 1 kHz (dB)", 20 * std::log10(p / 0.1f)); }
     { Engine e; e.setParam(MASTER, 12); e.setParam(TRIM_L, 12); e.setParam(TRIM_R, 12);
-      for (int b = 0; b < 10; ++b) e.setParam(b, 12);
+      for (int b = 0; b < 20; ++b) e.setParam(b, 12);
       e.reset(48000); auto v = sine(100, 1.f, 48000); e.process(v.data(), 48000);
       float p = 0; for (float s : v) p = std::max(p, std::fabs(s));
       check(p <= 0.9665f, "limiter ceiling holds at max boost", p); }
@@ -47,7 +47,18 @@ int main() {
       float p = peakOfTail(v); check(p > 0 && p < 0.2f, "max reverb tail decays", p); }
     { Engine e; e.reset(48000); std::vector<float> v(256, std::numeric_limits<float>::quiet_NaN());
       e.process(v.data(), 128); check(std::isfinite(v[100]), "NaN input is discarded", v[100]); }
-    { float g[5] = {12, 0, 0, 0, 0}; float lo = eqResponseDb(g, 20, 48000), hi = eqResponseDb(g, 5000, 48000);
-      check(lo > 11 && std::fabs(hi) < 0.1f, "SUB shelf response at 20 Hz (dB)", lo); }
+    { float g[kBands] = {12}; float lo = eqResponseDb(g, 20, 48000), hi = eqResponseDb(g, 5000, 48000);
+      check(lo > 11 && std::fabs(hi) < 0.1f, "31 Hz shelf response at 20 Hz (dB)", lo); }
+    { Engine e; e.setParam(MONO, 1); e.setParam(LIMITER_ON, 0); e.reset(48000);
+      std::vector<float> v(2 * 4800, 0); for (int i = 0; i < 4800; ++i) v[2 * i] = 0.5f * std::sin(2 * kPi * 1000 * i / 48000);
+      e.process(v.data(), 4800); float diff = 0; for (int i = 0; i < 4800; ++i) diff = std::max(diff, std::fabs(v[2*i] - v[2*i+1]));
+      check(diff < 1e-5f && std::fabs(peakOfTail(v) - 0.25f) < 0.005f, "mono folds both channels together", peakOfTail(v)); }
+    { Engine e; e.setParam(BALANCE, 1); float unused = run(e, 1000, 0.3f); (void)unused; float m[kMeterCount]; e.getMeters(m);
+      check(m[0] < 0.001f && m[1] > 0.25f, "balance right silences left", m[0]); }
+    { Engine e; run(e, spectrumFreq(8), 0.5f); float m[kMeterCount]; e.getMeters(m); int top = 0;
+      for (int i = 1; i < kSpectrum; ++i) if (m[5 + i] > m[5 + top]) top = i;
+      check(top == 8, "spectrum peaks in the matching band", float(top)); }
+    { Engine e; e.setParam(BYPASS, 1); e.setParam(LIMITER_ON, 0); e.setParam(BASS, 12); e.setParam(EQ_L + 5, 12);
+      float p = run(e, 1000, 0.25f); check(std::fabs(p - 0.25f) < 0.003f, "bypass ignores EQ and bass", p); }
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

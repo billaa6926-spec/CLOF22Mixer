@@ -3,6 +3,7 @@ package com.clof22.mixer
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.clof22.mixer.audio.CaptureService
 import com.clof22.mixer.audio.MixerController
 import com.clof22.mixer.audio.MixerState
 import com.clof22.mixer.audio.NativeDsp
@@ -28,6 +29,11 @@ class MixerViewModel(app: Application) : AndroidViewModel(app) {
     val state = MixerController.state
     val status = MixerController.status
     val isolate = MixerController.isolate
+    val sleepAt = MixerController.sleepAt.asStateFlow()
+
+    fun setSleepTimer(minutes: Int) {
+        context.startService(CaptureService.sleepIntent(context, minutes))
+    }
 
     /** About 30 fps, only while the UI is collecting. */
     val meters = flow {
@@ -50,7 +56,7 @@ class MixerViewModel(app: Application) : AndroidViewModel(app) {
         PresetStore.prefs(context).getString("skin", null)
             ?.let { name -> Skin.entries.firstOrNull { it.name == name } }
     )
-    /** null = follow the system light/dark setting. */
+    /** null = default (Neon). */
     val skin = _skin.asStateFlow()
 
     fun setSkin(skin: Skin?) {

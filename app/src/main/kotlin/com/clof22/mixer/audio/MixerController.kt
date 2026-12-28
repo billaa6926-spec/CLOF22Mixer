@@ -23,6 +23,9 @@ object MixerController {
     /** "Mute source" mode, see AudioPipeline. */
     val isolate = _isolate.asStateFlow()
 
+    /** elapsedRealtime() at which the sleep timer fires, or null. Owned by CaptureService. */
+    val sleepAt = MutableStateFlow<Long?>(null)
+
     private var loaded = false
 
     fun load(context: Context) {

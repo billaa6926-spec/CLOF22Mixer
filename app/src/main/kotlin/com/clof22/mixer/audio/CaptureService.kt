@@ -9,8 +9,12 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
+import android.view.KeyEvent
 import com.clof22.mixer.MainActivity
 import com.clof22.mixer.R
 
@@ -22,6 +26,10 @@ class CaptureService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_SLEEP) {
+            setSleepTimer(intent.getIntExtra(EXTRA_MINUTES, 0))
+            return START_NOT_STICKY
+        }
         if (intent?.action != ACTION_START) {
             shutdown("")
             return START_NOT_STICKY
@@ -53,7 +61,27 @@ class CaptureService : Service() {
         stopSelf()
     }
 
+    private val handler = Handler(Looper.getMainLooper())
+    private val sleepTask = Runnable {
+        NowPlaying.sendKey(this, KeyEvent.KEYCODE_MEDIA_PAUSE)
+        shutdown("Sleep timer finished")
+    }
+
+    private fun setSleepTimer(minutes: Int) {
+        handler.removeCallbacks(sleepTask)
+        MixerController.sleepAt.value = null
+        if (pipeline == null) {
+            stopSelf()
+        } else if (minutes > 0) {
+            val delayMs = minutes * 60_000L
+            handler.postDelayed(sleepTask, delayMs)
+            MixerController.sleepAt.value = SystemClock.elapsedRealtime() + delayMs
+        }
+    }
+
     private fun release() {
+        handler.removeCallbacks(sleepTask)
+        MixerController.sleepAt.value = null
         pipeline?.stop(); pipeline = null
         projection?.stop(); projection = null
     }
@@ -88,6 +116,11 @@ class CaptureService : Service() {
         private const val ACTION_STOP = "com.clof22.mixer.STOP"
         private const val EXTRA_CODE = "code"
         private const val EXTRA_DATA = "data"
+        private const val ACTION_SLEEP = "com.clof22.mixer.SLEEP"
+        private const val EXTRA_MINUTES = "minutes"
+
+        fun sleepIntent(context: Context, minutes: Int) =
+            Intent(context, CaptureService::class.java).setAction(ACTION_SLEEP).putExtra(EXTRA_MINUTES, minutes)
 
         fun startIntent(context: Context, resultCode: Int, data: Intent) =
             Intent(context, CaptureService::class.java).setAction(ACTION_START)

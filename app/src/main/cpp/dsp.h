@@ -1,5 +1,6 @@
 // CLOF22 DSP engine: plain C++17 with no Android dependencies, so it can be tested on a PC.
-// Chain: trim -> 5-band EQ (L/R) -> echo -> reverb -> master gain -> compressor -> limiter -> meters.
+// Chain: trim -> 10-band EQ (L/R) + bass boost -> echo -> reverb -> mono/width -> balance
+//        -> master gain -> compressor -> limiter -> meters and 16-band spectrum.
 // Threading: setParam()/getMeters() from any thread; process()/reset() from the audio thread only.
 #pragma once
 #include <algorithm>
@@ -10,16 +11,18 @@
 
 namespace clof {
 
-constexpr int kBands = 5;
+constexpr int kBands = 10;
+constexpr int kSpectrum = 16;
 constexpr float kPi = 3.14159265358979f;
 
 // Keep these IDs in sync with MixerState.toParams() in Kotlin.
 enum Param {
-    EQ_L = 0, EQ_R = 5, TRIM_L = 10, TRIM_R, MASTER, REV_SEND, ROOM, DAMP, REV_MIX,
-    ECHO_SEND, ECHO_MS, FEEDBACK, ECHO_MIX, LIMITER_ON, COMP_THRESH, COMP_RATIO, PARAM_COUNT
+    EQ_L = 0, EQ_R = 10, TRIM_L = 20, TRIM_R, MASTER, REV_SEND, ROOM, DAMP, REV_MIX,
+    ECHO_SEND, ECHO_MS, FEEDBACK, ECHO_MIX, LIMITER_ON, COMP_THRESH, COMP_RATIO,
+    MONO, BALANCE, WIDTH, BASS, BYPASS, PARAM_COUNT
 };
-// peakL, peakR, rmsL, rmsR, gainReductionDb, bandL[5], bandR[5]
-constexpr int kMeterCount = 15;
+// peakL, peakR, rmsL, rmsR, gainReductionDb, spectrum[16]
+constexpr int kMeterCount = 5 + kSpectrum;
 
 inline float dbToLin(float db) { return std::pow(10.f, db / 20.f); }
 
@@ -54,12 +57,15 @@ inline Coeffs design(Shape shape, float fs, float f0, float q, float db) {
     return {b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0};
 }
 
-// SUB 20-60, LOW 60-250, MID-LOW 250-500, MID-HIGH 500-2k, HIGH 2k-20k
+// Ten octave bands, 31 Hz to 16 kHz.
 struct BandDef { Shape shape; float freq, q; };
 constexpr BandDef kBandDefs[kBands] = {
-    {Shape::LowShelf, 60.f, 0.707f}, {Shape::Peak, 122.f, 0.7f}, {Shape::Peak, 354.f, 1.4f},
-    {Shape::Peak, 1000.f, 0.7f},     {Shape::HighShelf, 2000.f, 0.707f}};
-constexpr float kMeterFreq[kBands] = {40.f, 122.f, 354.f, 1000.f, 6000.f};
+    {Shape::LowShelf, 45.f, 0.707f}, {Shape::Peak, 62.f, 1.4f},    {Shape::Peak, 125.f, 1.4f},
+    {Shape::Peak, 250.f, 1.4f},      {Shape::Peak, 500.f, 1.4f},   {Shape::Peak, 1000.f, 1.4f},
+    {Shape::Peak, 2000.f, 1.4f},     {Shape::Peak, 4000.f, 1.4f},  {Shape::Peak, 8000.f, 1.4f},
+    {Shape::HighShelf, 11000.f, 0.707f}};
+
+inline float spectrumFreq(int i) { return 40.f * std::pow(400.f, float(i) / (kSpectrum - 1)); } // 40 Hz-16 kHz
 
 struct Biquad {
     Coeffs c; float z1 = 0, z2 = 0;
@@ -130,7 +136,7 @@ public:
         for (auto& p : target_) p.store(0);
         target_[REV_SEND] = 1; target_[ECHO_SEND] = 1; target_[ROOM] = 0.5f; target_[DAMP] = 0.5f;
         target_[ECHO_MS] = 300; target_[FEEDBACK] = 0.35f; target_[LIMITER_ON] = 1;
-        target_[COMP_THRESH] = -12; target_[COMP_RATIO] = 2;
+        target_[COMP_THRESH] = -12; target_[COMP_RATIO] = 2; target_[WIDTH] = 1;
         for (auto& m : meters_) m.store(0);
         reset(48000);
     }
@@ -142,12 +148,14 @@ public:
     void reset(float fs) {
         fs_ = fs;
         for (int i = 0; i < PARAM_COUNT; ++i) cur_[i] = target_[i].load();
+        for (int i = 0; i < kSpectrum; ++i) {
+            analyser_[i].clear();
+            analyser_[i].c = design(Shape::BandPass, fs, spectrumFreq(i), 2.5f, 0);
+            spectrum_[i] = 0;
+        }
         for (int ch = 0; ch < 2; ++ch) {
-            for (int b = 0; b < kBands; ++b) {
-                eq_[ch][b].clear(); bandpass_[ch][b].clear();
-                bandpass_[ch][b].c = design(Shape::BandPass, fs, kMeterFreq[b], 1.0f, 0);
-                bandEnv_[ch][b] = 0;
-            }
+            for (auto& bq : eq_[ch]) bq.clear();
+            bass_[ch].clear();
             echo_[ch].assign(size_t(fs * 2) + 2, 0);
             reverb_[ch].init(fs, ch * 23);
             peak_[ch] = ms_[ch] = 0;
@@ -172,10 +180,14 @@ private:
         const float k = 1 - std::exp(-n / (0.02f * fs_));
         for (int i = 0; i < PARAM_COUNT; ++i)
             cur_[i] += k * (target_[i].load(std::memory_order_relaxed) - cur_[i]);
-        for (int ch = 0; ch < 2; ++ch)
+        const bool bypass = target_[BYPASS].load(std::memory_order_relaxed) > 0.5f;
+        const float dry = bypass ? 0.f : 1.f; // A/B: bypass flattens EQ, bass and FX
+        for (int ch = 0; ch < 2; ++ch) {
             for (int b = 0; b < kBands; ++b)
                 eq_[ch][b].c = design(kBandDefs[b].shape, fs_, kBandDefs[b].freq, kBandDefs[b].q,
-                                      cur_[(ch ? EQ_R : EQ_L) + b]);
+                                      dry * cur_[(ch ? EQ_R : EQ_L) + b]);
+            bass_[ch].c = design(Shape::LowShelf, fs_, 90.f, 0.9f, dry * cur_[BASS]);
+        }
 
         const float trim[2] = {dbToLin(cur_[TRIM_L]), dbToLin(cur_[TRIM_R])};
         const float master = dbToLin(cur_[MASTER]);
@@ -198,16 +210,23 @@ private:
                 if (!std::isfinite(s)) s = 0;
                 s *= trim[ch];
                 for (auto& bq : eq_[ch]) s = bq.run(s);
+                s = bass_[ch].run(s);
 
                 const float echoed = echo_[ch][i0] + frac * (echo_[ch][i1] - echo_[ch][i0]);
                 echo_[ch][echoPos_] = s * cur_[ECHO_SEND] + echoed * std::min(cur_[FEEDBACK], 0.9f);
-                s += cur_[ECHO_MIX] * (echoed - s);
+                s += dry * cur_[ECHO_MIX] * (echoed - s);
 
                 const float wet = reverb_[ch].run(s * cur_[REV_SEND], cur_[ROOM], cur_[DAMP]);
-                s += cur_[REV_MIX] * (wet - s);
-                x[ch] = s * master;
+                s += dry * cur_[REV_MIX] * (wet - s);
+                x[ch] = s;
             }
             echoPos_ = (echoPos_ + 1) % len;
+
+            // Stereo width, then mono fold-down (cur_[MONO] is smoothed, so switching is click-free).
+            const float mid = 0.5f * (x[0] + x[1]);
+            const float side = 0.5f * (x[0] - x[1]) * cur_[WIDTH] * (1 - cur_[MONO]);
+            x[0] = (mid + side) * master * std::min(1.f, 1 - cur_[BALANCE]);
+            x[1] = (mid - side) * master * std::min(1.f, 1 + cur_[BALANCE]);
 
             // Stereo-linked compressor, then a zero-latency peak limiter (ceiling -0.3 dBFS).
             const float in = std::max(std::fabs(x[0]), std::fabs(x[1]));
@@ -230,17 +249,16 @@ private:
                 io[2 * f + ch] = y;
                 peak_[ch] = std::max(std::fabs(y), peak_[ch] * (1 - 1 / (0.3f * fs_)));
                 ms_[ch] += (y * y - ms_[ch]) / (0.1f * fs_);
-                for (int b = 0; b < kBands; ++b) {
-                    const float e = std::fabs(bandpass_[ch][b].run(y));
-                    bandEnv_[ch][b] = std::max(e, bandEnv_[ch][b] * (1 - 1 / (0.12f * fs_)));
-                }
             }
+            const float m = 0.5f * (io[2 * f] + io[2 * f + 1]);
+            for (int i = 0; i < kSpectrum; ++i)
+                spectrum_[i] = std::max(std::fabs(analyser_[i].run(m)), spectrum_[i] * (1 - 1 / (0.12f * fs_)));
         }
     }
 
     void publishMeters() {
         float v[kMeterCount] = {peak_[0], peak_[1], std::sqrt(ms_[0]), std::sqrt(ms_[1]), reduction_};
-        for (int b = 0; b < kBands; ++b) { v[5 + b] = bandEnv_[0][b]; v[10 + b] = bandEnv_[1][b]; }
+        for (int i = 0; i < kSpectrum; ++i) v[5 + i] = spectrum_[i];
         for (int i = 0; i < kMeterCount; ++i) meters_[i].store(v[i], std::memory_order_relaxed);
     }
 
@@ -249,8 +267,8 @@ private:
     std::atomic<float> meters_[kMeterCount];
     float cur_[PARAM_COUNT] = {};
     float fs_ = 48000, delaySamples_ = 0, compEnv_ = 0, limGain_ = 1, reduction_ = 0;
-    float peak_[2] = {}, ms_[2] = {}, bandEnv_[2][kBands] = {};
-    Biquad eq_[2][kBands], bandpass_[2][kBands];
+    float peak_[2] = {}, ms_[2] = {}, spectrum_[kSpectrum] = {};
+    Biquad eq_[2][kBands], bass_[2], analyser_[kSpectrum];
     std::vector<float> echo_[2];
     int echoPos_ = 0;
     Reverb reverb_[2];

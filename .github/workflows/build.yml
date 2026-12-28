@@ -7,8 +7,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager "platforms;android-36" "cmake;3.22.1"
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "cmake;3.22.1" >/dev/null
       - run: g++ -std=c++17 -O2 dsp-test/dsp_test.cpp -o /tmp/dsp && /tmp/dsp
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.11.1' }

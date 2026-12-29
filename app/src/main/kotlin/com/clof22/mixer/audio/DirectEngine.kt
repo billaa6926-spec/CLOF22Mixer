@@ -38,9 +38,13 @@ class DirectEngine {
     fun apply(s: MixerState) {
         val fx = effect ?: return
         val old = applied
+        val headroom = (0..1).maxOf { ch ->
+            val eq = if (ch == 0) s.eqL else s.eqR
+            (0 until BANDS).maxOf { bandGain(s, eq, it) }
+        }.coerceAtLeast(0f)
         for (ch in 0..1) {
             val balance = if (ch == 0) 1 - s.balance.coerceAtLeast(0f) else 1 + s.balance.coerceAtMost(0f)
-            val gain = (if (ch == 0) s.trimL else s.trimR) + s.master + 20 * log10(balance.coerceAtLeast(0.001f))
+            val gain = (if (ch == 0) s.trimL else s.trimR) + s.master - headroom + 20 * log10(balance.coerceAtLeast(0.001f))
             fx.setInputGainbyChannel(ch, gain)
             val eq = if (ch == 0) s.eqL else s.eqR
             for (band in 0 until BANDS) {
@@ -51,7 +55,7 @@ class DirectEngine {
             fx.setMbcBandByChannelIndex(
                 ch, 0,
                 DynamicsProcessing.MbcBand(
-                    true, 20_000f, 5f, 150f, s.compRatio, s.compThreshold, 6f, -90f, 1f, 0f, 0f,
+                    s.compRatio > 1.05f, 20_000f, 20f, 250f, s.compRatio, s.compThreshold, 12f, -90f, 1f, 0f, 0f,
                 ),
             )
             fx.setLimiterByChannelIndex(ch, limiter(s.limiter))
@@ -62,7 +66,7 @@ class DirectEngine {
     private fun bandGain(s: MixerState, eq: List<Float>, band: Int) =
         if (s.bypass) 0f else eq[band] + s.bass * BASS_SHAPE.getOrElse(band) { 0f }
 
-    private fun limiter(on: Boolean) = DynamicsProcessing.Limiter(true, on, 0, 1f, 80f, 10f, -1f, 0f)
+    private fun limiter(on: Boolean) = DynamicsProcessing.Limiter(true, on, 0, 5f, 120f, 10f, -0.5f, 0f)
 
     /** Meters are optional: if the device blocks the Visualizer, sound still works. */
     private fun startMeters() {

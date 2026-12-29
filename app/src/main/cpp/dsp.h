@@ -136,7 +136,7 @@ public:
         for (auto& p : target_) p.store(0);
         target_[REV_SEND] = 1; target_[ECHO_SEND] = 1; target_[ROOM] = 0.5f; target_[DAMP] = 0.5f;
         target_[ECHO_MS] = 300; target_[FEEDBACK] = 0.35f; target_[LIMITER_ON] = 1;
-        target_[COMP_THRESH] = -12; target_[COMP_RATIO] = 2; target_[WIDTH] = 1;
+        target_[COMP_THRESH] = -12; target_[COMP_RATIO] = 1; target_[WIDTH] = 1;
         for (auto& m : meters_) m.store(0);
         reset(48000);
     }

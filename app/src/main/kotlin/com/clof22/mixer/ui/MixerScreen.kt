@@ -249,7 +249,7 @@ private fun MasterPanel(vm: MixerViewModel, s: MixerState, skin: Skin, time: Sta
             Knob(skin, "WIDTH", s.width, 0f..2f, { v -> vm.update { it.copy(width = v) } }, 1f, skin.violet, formatPercent(s.width))
             Knob(skin, "BASS", s.bass, 0f..12f, { v -> vm.update { it.copy(bass = v) } }, color = skin.cyan, readout = "%.1f".format(s.bass))
             Knob(skin, "COMP", s.compThreshold, -36f..0f, { v -> vm.update { it.copy(compThreshold = v) } }, -12f, skin.pink, "${s.compThreshold.toInt()} dB")
-            Knob(skin, "RATIO", s.compRatio, 1f..10f, { v -> vm.update { it.copy(compRatio = v) } }, 2f, skin.pink, "%.1f:1".format(s.compRatio))
+            Knob(skin, "RATIO", s.compRatio, 1f..10f, { v -> vm.update { it.copy(compRatio = v) } }, 1f, skin.pink, if (s.compRatio > 1.05f) "%.1f:1".format(s.compRatio) else "OFF")
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LitButton(skin, "STEREO", !s.mono, Modifier.weight(1f)) { vm.update { it.copy(mono = false) } }

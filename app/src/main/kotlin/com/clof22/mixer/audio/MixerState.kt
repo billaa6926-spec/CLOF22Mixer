@@ -22,7 +22,7 @@ data class MixerState(
     val echoMix: Float = 0f,
     val limiter: Boolean = true,
     val compThreshold: Float = -12f,
-    val compRatio: Float = 2f,
+    val compRatio: Float = 1f, // 1:1 = compressor off
     val preset: String = "Flat",
     val mono: Boolean = false,
     val balance: Float = 0f,

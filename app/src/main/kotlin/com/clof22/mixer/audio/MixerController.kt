@@ -26,6 +26,18 @@ object MixerController {
     /** elapsedRealtime() at which the sleep timer fires, or null. Owned by CaptureService. */
     val sleepAt = MutableStateFlow<Long?>(null)
 
+    private val _direct = MutableStateFlow(true)
+    /** true = CLEAN EQ (DirectService), false = FX CAPTURE (CaptureService). */
+    val direct = _direct.asStateFlow()
+
+    fun setDirect(context: Context, on: Boolean) {
+        _direct.value = on
+        PresetStore.prefs(context).edit().putBoolean("direct", on).apply()
+    }
+
+    /** Set by DirectService; when null the native meters are used. */
+    @Volatile var meterSource: ((FloatArray) -> Unit)? = null
+
     private var loaded = false
 
     fun load(context: Context) {
@@ -33,6 +45,7 @@ object MixerController {
         loaded = true
         val prefs = PresetStore.prefs(context)
         _isolate.value = prefs.getBoolean("isolate", false)
+        _direct.value = prefs.getBoolean("direct", true)
         val saved = prefs.getString("last", null)
         _state.value = saved?.let { runCatching { MixerState.fromJson(JSONObject(it)) }.getOrNull() } ?: MixerState()
         NativeDsp.setParams(_state.value.toParams())

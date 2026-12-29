@@ -102,8 +102,7 @@ class AudioPipeline(
         return AudioTrack.Builder()
             .setAudioAttributes(attributes)
             .setAudioFormat(format(AudioFormat.CHANNEL_OUT_STEREO))
-            .setBufferSizeInBytes(max(minOut, BLOCK * BYTES_PER_FRAME * 4))
-            .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+            .setBufferSizeInBytes(max(minOut * 2, BLOCK * BYTES_PER_FRAME * 8)) // headroom against dropouts
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
     }

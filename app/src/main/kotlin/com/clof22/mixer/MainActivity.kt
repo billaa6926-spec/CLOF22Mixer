@@ -20,6 +20,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.clof22.mixer.audio.CaptureService
+import com.clof22.mixer.audio.DirectService
 import com.clof22.mixer.audio.EngineStatus
 import com.clof22.mixer.audio.Link
 import com.clof22.mixer.audio.MixerController
@@ -42,7 +43,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (hasRecordPermission()) requestProjection()
+        if (MixerController.direct.value) startDirect() // recording permission only feeds the meters
+        else if (hasRecordPermission()) requestProjection()
         else MixerController.setStatus(EngineStatus(Link.OFF, "Allow audio recording in Settings to connect"))
     }
 
@@ -63,7 +65,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 MixerController.status.collect {
-                    if (it.link == Link.LIVE) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    if (it.link == Link.LIVE && !MixerController.direct.value) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
             }
@@ -93,14 +95,23 @@ class MainActivity : ComponentActivity() {
 
     private fun toggleConnection() {
         if (MixerController.status.value.link != Link.OFF) {
-            startService(CaptureService.stopIntent(this))
+            startService(
+                if (MixerController.direct.value) DirectService.stopIntent(this)
+                else CaptureService.stopIntent(this)
+            )
             return
         }
         val needed = buildList {
             add(Manifest.permission.RECORD_AUDIO)
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
         }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (needed.isEmpty()) requestProjection() else permissions.launch(needed.toTypedArray())
+        if (needed.isNotEmpty()) permissions.launch(needed.toTypedArray())
+        else if (MixerController.direct.value) startDirect()
+        else requestProjection()
+    }
+
+    private fun startDirect() {
+        startForegroundService(DirectService.startIntent(this))
     }
 
     private fun hasRecordPermission() =

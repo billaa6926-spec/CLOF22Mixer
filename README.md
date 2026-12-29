@@ -16,6 +16,11 @@ Release builds need your own signing config.
 2. Tap **CONNECT**, allow audio recording, then confirm the capture dialog. Choose *entire screen*.
 3. The LED turns green. Tap the OLED to optionally grant notification access (shows the app name).
 
+## Two modes
+- **CLEAN EQ** (default): DynamicsProcessing on the global output. No doubled sound. EQ, gain,
+  balance, bass, compressor and limiter only. Some phones ignore it.
+- **FX CAPTURE**: AudioPlaybackCapture plus the C++ engine. Adds echo, reverb, width and mono.
+
 ## Android limits (no app can bypass these without root)
 | Limit | Effect |
 |---|---|

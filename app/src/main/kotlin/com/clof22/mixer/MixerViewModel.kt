@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.clof22.mixer.audio.CaptureService
+import com.clof22.mixer.audio.DirectService
 import com.clof22.mixer.audio.MixerController
 import com.clof22.mixer.audio.MixerState
 import com.clof22.mixer.audio.NativeDsp
@@ -29,17 +30,28 @@ class MixerViewModel(app: Application) : AndroidViewModel(app) {
     val state = MixerController.state
     val status = MixerController.status
     val isolate = MixerController.isolate
+    val direct = MixerController.direct
+
+    /** The mode can only be changed while disconnected. */
+    fun setDirect(on: Boolean) {
+        if (status.value.link == Link.OFF) MixerController.setDirect(context, on)
+    }
     val sleepAt = MixerController.sleepAt.asStateFlow()
 
     fun setSleepTimer(minutes: Int) {
-        context.startService(CaptureService.sleepIntent(context, minutes))
+        context.startService(
+            if (direct.value) DirectService.sleepIntent(context, minutes)
+            else CaptureService.sleepIntent(context, minutes)
+        )
     }
 
     /** About 30 fps, only while the UI is collecting. */
     val meters = flow {
         while (true) {
             val values = FloatArray(NativeDsp.METERS)
-            if (MixerController.status.value.link == Link.LIVE) NativeDsp.getMeters(values)
+            if (MixerController.status.value.link == Link.LIVE) {
+                MixerController.meterSource?.invoke(values) ?: NativeDsp.getMeters(values)
+            }
             emit(Meters(values))
             delay(33)
         }

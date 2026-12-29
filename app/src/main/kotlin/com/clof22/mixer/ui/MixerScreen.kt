@@ -202,7 +202,18 @@ private fun ScreenPanel(
     val context = LocalContext.current
     val status by vm.status.collectAsStateWithLifecycle()
     val app by vm.playingApp.collectAsStateWithLifecycle()
+    val direct by vm.direct.collectAsStateWithLifecycle()
     NeonPanel(skin, time) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LitButton(skin, "CLEAN EQ", direct, Modifier.weight(1f)) { vm.setDirect(true) }
+            LitButton(skin, "FX CAPTURE", !direct, Modifier.weight(1f), skin.pink) { vm.setDirect(false) }
+        }
+        Text(
+            if (direct) "No doubled sound. Echo, reverb, width and MONO are off in this mode."
+            else "Echo, reverb and MONO work, but you hear a doubled copy unless the original is muted (SYSTEM).",
+            color = skin.text.copy(alpha = 0.7f), fontSize = 10.sp,
+        )
+        if (status.link != Link.OFF) Text("Press STOP to change mode", color = skin.pink, fontSize = 10.sp)
         Text(
             app ?: "Tap to show the app name", color = skin.text, fontSize = 12.sp, maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -210,7 +221,8 @@ private fun ScreenPanel(
         )
         val text = when {
             status.silent -> "NO SIGNAL: this app may block capture"
-            status.link == Link.LIVE -> "LIVE · 48 kHz · ${if (s.mono) "MONO" else "STEREO"} · ${s.preset}"
+            status.link == Link.LIVE && direct -> "LIVE · CLEAN EQ · ${s.preset}"
+            status.link == Link.LIVE -> "LIVE · FX · ${if (s.mono) "MONO" else "STEREO"} · ${s.preset}"
             status.link == Link.CONNECTING -> "CONNECTING…"
             else -> status.message.ifEmpty { "DISCONNECTED" }
         }

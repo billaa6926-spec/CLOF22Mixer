@@ -22,7 +22,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 
 /** Keeps the CLEAN EQ effect alive while the UI is closed. */
@@ -61,7 +60,7 @@ class DirectService : Service() {
             MixerController.setStatus(EngineStatus(Link.LIVE))
             scope = CoroutineScope(Dispatchers.Main + Job()).also { scope ->
                 scope.launch {
-                    MixerController.state.conflate().collect {
+                    MixerController.state.collect {
                         runCatching { direct.apply(it) }.onFailure { e -> Log.w("CLOF22", "Apply failed", e) }
                         delay(30) // each change is a system call, so limit the rate while dragging
                     }

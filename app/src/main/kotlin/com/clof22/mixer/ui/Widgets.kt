@@ -18,20 +18,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -44,30 +41,19 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlin.math.log10
 
-/** Glass panel with a glowing border whose light slowly travels across it. */
+/** Flat digital card with a thin accent border. */
 @Composable
 fun NeonPanel(
-    skin: Skin, time: State<Float>, modifier: Modifier = Modifier, title: String? = null,
+    skin: Skin, modifier: Modifier = Modifier, title: String? = null,
     accent: Color = skin.cyan, content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(18.dp)
     Column(
         modifier.fillMaxWidth().clip(shape).background(skin.panel)
-            .drawWithContent {
-                drawContent()
-                val x = (time.value * 0.18f % 1f) * size.width * 3 - size.width
-                drawRoundRect(
-                    Brush.linearGradient(
-                        listOf(accent.copy(alpha = 0.35f), skin.pink, accent.copy(alpha = 0.35f)),
-                        Offset(x, 0f), Offset(x + size.width, size.height),
-                    ),
-                    cornerRadius = CornerRadius(16.dp.toPx()), style = Stroke(1.5.dp.toPx()),
-                )
-            }
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .border(1.dp, accent.copy(alpha = 0.22f), shape).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (title != null) Text(title, color = accent, fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+        if (title != null) Text(title, color = accent, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
         content()
     }
 }

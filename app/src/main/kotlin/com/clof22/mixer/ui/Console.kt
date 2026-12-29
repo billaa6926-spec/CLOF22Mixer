@@ -181,10 +181,10 @@ private fun MixerViewModel.tone(s: MixerState, right: Boolean, bands: IntRange, 
     for (band in bands) setEq(right, band, (eq[band] + delta).coerceIn(-12f, 12f))
 }
 
-/** Four strips: the two audio channels and the two effects. */
+/** The two audio channels. */
 @Composable
 fun ChannelStrips(vm: MixerViewModel, s: MixerState, skin: Skin, meters: State<Meters>) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         for (right in listOf(false, true)) {
             val color = if (right) skin.violet else skin.cyan
             val eq = if (right) s.eqR else s.eqL
@@ -198,31 +198,9 @@ fun ChannelStrips(vm: MixerViewModel, s: MixerState, skin: Skin, meters: State<M
                     { levelFraction(it[if (right) 3 else 2]) },
                     { v -> vm.update { if (right) it.copy(trimR = v) else it.copy(trimL = v) } })
                 Text("GAIN %+.1f".format(trim), color = skin.text, fontSize = 9.sp)
-                LitButton(skin, "LINK", s.linked, Modifier.width(60.dp), color) {
+                LitButton(skin, "LINK", s.linked, Modifier.width(80.dp), color) {
                     vm.update { if (it.linked) it.copy(linked = false) else it.copy(linked = true, eqR = it.eqL) }
                 }
-            }
-        }
-        Strip(skin, "REVERB", skin.pink, Modifier.weight(1f)) {
-            Knob(skin, "ROOM", s.room, 0f..1f, { v -> vm.update { it.copy(room = v) } }, 0.5f, skin.pink, formatPercent(s.room))
-            Knob(skin, "DAMP", s.damping, 0f..1f, { v -> vm.update { it.copy(damping = v) } }, 0.5f, skin.pink, formatPercent(s.damping))
-            Knob(skin, "SEND", s.reverbSend, 0f..1f, { v -> vm.update { it.copy(reverbSend = v) } }, 1f, skin.pink, formatPercent(s.reverbSend))
-            ChannelFader(skin, "Reverb mix", s.reverbMix, 0f..1f, 0f, skin.pink, meters, { s.reverbMix },
-                { v -> vm.update { it.copy(reverbMix = v) } })
-            Text("WET ${formatPercent(s.reverbMix)}", color = skin.text, fontSize = 9.sp)
-            LitButton(skin, "REV", s.reverbMix > 0f, Modifier.width(60.dp), skin.pink) {
-                vm.update { it.copy(reverbMix = if (it.reverbMix > 0f) 0f else 0.3f) }
-            }
-        }
-        Strip(skin, "ECHO", skin.pink, Modifier.weight(1f)) {
-            Knob(skin, "TIME", s.echoMs, 20f..1500f, { v -> vm.update { it.copy(echoMs = v) } }, 300f, skin.pink, "${s.echoMs.toInt()}ms")
-            Knob(skin, "REPEAT", s.feedback, 0f..0.9f, { v -> vm.update { it.copy(feedback = v) } }, 0.35f, skin.pink, formatPercent(s.feedback))
-            Knob(skin, "SEND", s.echoSend, 0f..1f, { v -> vm.update { it.copy(echoSend = v) } }, 1f, skin.pink, formatPercent(s.echoSend))
-            ChannelFader(skin, "Echo mix", s.echoMix, 0f..1f, 0f, skin.pink, meters, { s.echoMix },
-                { v -> vm.update { it.copy(echoMix = v) } })
-            Text("WET ${formatPercent(s.echoMix)}", color = skin.text, fontSize = 9.sp)
-            LitButton(skin, "ECHO", s.echoMix > 0f, Modifier.width(60.dp), skin.pink) {
-                vm.update { it.copy(echoMix = if (it.echoMix > 0f) 0f else 0.3f) }
             }
         }
     }

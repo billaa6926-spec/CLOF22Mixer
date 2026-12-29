@@ -5,9 +5,12 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.media.audiofx.AudioEffect
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -15,6 +18,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
+import androidx.core.content.ContextCompat
 import com.clof22.mixer.MainActivity
 import com.clof22.mixer.R
 import kotlinx.coroutines.CoroutineScope
@@ -26,7 +30,9 @@ import kotlinx.coroutines.launch
 
 /** Keeps the CLEAN EQ effect alive while the UI is closed. */
 class DirectService : Service() {
-    private var engine: DirectEngine? = null
+    private var engine: DirectEngine? = null // meters, plus the effect in global mode
+    private val sessions = LinkedHashMap<Int, DirectEngine>() // per-app mode only
+    private var receiver: BroadcastReceiver? = null
     private var scope: CoroutineScope? = null
     private val handler = Handler(Looper.getMainLooper())
     private val sleepTask = Runnable {
@@ -38,11 +44,11 @@ class DirectService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_START -> start()
+            null, ACTION_START -> start() // null: Android restarted the service after killing it
             ACTION_SLEEP -> sleepTimer(intent.getIntExtra(EXTRA_MINUTES, 0))
             else -> shutdown("")
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private fun start() {
@@ -55,13 +61,20 @@ class DirectService : Service() {
             release()
             MixerController.load(this)
             val direct = DirectEngine().also { engine = it }
-            direct.start(MixerController.state.value)
+            val perApp = MixerController.perApp.value
+            if (perApp) listenForPlayers() else direct.start(MixerController.state.value)
+            direct.startMeters()
             MixerController.meterSource = direct::readMeters
-            MixerController.setStatus(EngineStatus(Link.LIVE))
+            MixerController.setStatus(
+                EngineStatus(Link.LIVE, if (perApp) "Waiting for a player: close and reopen your music app" else "")
+            )
             scope = CoroutineScope(Dispatchers.Main + Job()).also { scope ->
                 scope.launch {
                     MixerController.state.collect {
-                        runCatching { direct.apply(it) }.onFailure { e -> Log.w("CLOF22", "Apply failed", e) }
+                        runCatching {
+                            direct.apply(it) // does nothing for the meter-only engine
+                            sessions.values.forEach { player -> player.apply(it) }
+                        }.onFailure { e -> Log.w("CLOF22", "Apply failed", e) }
                         delay(30) // each change is a system call, so limit the rate while dragging
                     }
                 }
@@ -70,6 +83,32 @@ class DirectService : Service() {
             Log.e("CLOF22", "Clean EQ failed", e)
             shutdown("This phone rejected CLEAN EQ: ${e.message}")
         }
+    }
+
+    /** Players that support equalizers announce their audio session with these broadcasts. */
+    private fun listenForPlayers() {
+        val listener = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val id = intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, 0)
+                if (id <= 0) return
+                sessions.remove(id)?.stop()
+                if (intent.action == AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION) {
+                    // Any app can send this broadcast, so keep the number of effects bounded.
+                    while (sessions.size >= 8) sessions.remove(sessions.keys.first())?.stop()
+                    val player = DirectEngine()
+                    runCatching { player.start(MixerController.state.value, id) }
+                        .onSuccess { sessions[id] = player }
+                        .onFailure { player.stop() }
+                }
+                MixerController.setStatus(EngineStatus(Link.LIVE, "Connected players: ${sessions.size}"))
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION)
+            addAction(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION)
+        }
+        ContextCompat.registerReceiver(this, listener, filter, ContextCompat.RECEIVER_EXPORTED)
+        receiver = listener
     }
 
     private fun sleepTimer(minutes: Int) {
@@ -87,6 +126,8 @@ class DirectService : Service() {
     private fun release() {
         handler.removeCallbacks(sleepTask)
         scope?.cancel(); scope = null
+        receiver?.let { unregisterReceiver(it) }; receiver = null
+        sessions.values.forEach { it.stop() }; sessions.clear()
         if (engine != null) {
             MixerController.meterSource = null
             MixerController.sleepAt.value = null
@@ -102,6 +143,7 @@ class DirectService : Service() {
     }
 
     override fun onDestroy() {
+        if (engine != null) MixerController.setStatus(EngineStatus())
         release()
         super.onDestroy()
     }

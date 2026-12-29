@@ -31,6 +31,11 @@ class MixerViewModel(app: Application) : AndroidViewModel(app) {
     val status = MixerController.status
     val isolate = MixerController.isolate
     val direct = MixerController.direct
+    val perApp = MixerController.perApp
+
+    fun setPerApp(on: Boolean) {
+        if (status.value.link == Link.OFF) MixerController.setPerApp(context, on)
+    }
 
     /** The mode can only be changed while disconnected. */
     fun setDirect(on: Boolean) {

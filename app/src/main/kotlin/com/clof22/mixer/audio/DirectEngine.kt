@@ -20,7 +20,8 @@ class DirectEngine {
     private var visualizer: Visualizer? = null
     private var applied: MixerState? = null
 
-    fun start(state: MixerState) {
+    /** [session] 0 is the global mix, any other value is one player's own session. */
+    fun start(state: MixerState, session: Int = 0) {
         val config = DynamicsProcessing.Config.Builder(
             DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2,
             true, BANDS, true, 1, false, 0, true,
@@ -29,10 +30,9 @@ class DirectEngine {
             .setMbcAllChannelsTo(DynamicsProcessing.Mbc(true, true, 1))
             .setLimiterAllChannelsTo(limiter(true))
             .build()
-        effect = DynamicsProcessing(0, 0, config)
+        effect = DynamicsProcessing(0, session, config)
         apply(state)
-        check(effect!!.setEnabled(true) == 0) { "Device refused the global effect" }
-        startMeters()
+        check(effect!!.setEnabled(true) == 0) { "Device refused the audio effect" }
     }
 
     fun apply(s: MixerState) {
@@ -69,7 +69,7 @@ class DirectEngine {
     private fun limiter(on: Boolean) = DynamicsProcessing.Limiter(true, on, 0, 5f, 120f, 10f, -0.5f, 0f)
 
     /** Meters are optional: if the device blocks the Visualizer, sound still works. */
-    private fun startMeters() {
+    fun startMeters() {
         visualizer = try {
             Visualizer(0).apply {
                 captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)

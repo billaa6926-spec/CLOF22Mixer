@@ -35,6 +35,15 @@ object MixerController {
         PresetStore.prefs(context).edit().putBoolean("direct", on).apply()
     }
 
+    private val _perApp = MutableStateFlow(false)
+    /** CLEAN EQ attaches to each player's session instead of the global mix. */
+    val perApp = _perApp.asStateFlow()
+
+    fun setPerApp(context: Context, on: Boolean) {
+        _perApp.value = on
+        PresetStore.prefs(context).edit().putBoolean("perApp", on).apply()
+    }
+
     /** Set by DirectService; when null the native meters are used. */
     @Volatile var meterSource: ((FloatArray) -> Unit)? = null
 
@@ -46,6 +55,7 @@ object MixerController {
         val prefs = PresetStore.prefs(context)
         _isolate.value = prefs.getBoolean("isolate", false)
         _direct.value = prefs.getBoolean("direct", true)
+        _perApp.value = prefs.getBoolean("perApp", false)
         val saved = prefs.getString("last", null)
         _state.value = saved?.let { runCatching { MixerState.fromJson(JSONObject(it)) }.getOrNull() } ?: MixerState()
         NativeDsp.setParams(_state.value.toParams())
